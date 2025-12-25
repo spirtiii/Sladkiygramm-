@@ -1,0 +1,626 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Sladkiygramm 🍬</title>
+    <!-- Иконки и Шрифты -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Firebase SDK -->
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-app.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/8.10.1/firebase-database.js"></script>
+    <!-- PeerJS для звонков -->
+    <script src="https://unpkg.com/peerjs@1.4.7/dist/peerjs.min.js"></script>
+
+    <style>
+        /* --- НАСТРОЙКИ ТЕМ (ГРАДИЕНТЫ) --- */
+        :root {
+            --font: 'Montserrat', sans-serif;
+            --radius: 24px;
+            --anim: 0.3s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        /* 1. КОСМОС (Глубокий фиолетовый) */
+        body.theme-space {
+            --bg-gradient: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
+            --glass: rgba(30, 20, 50, 0.5);
+            --glass-border: 1px solid rgba(255, 255, 255, 0.1);
+            --primary: #d946ef;
+            --text: #e0d0ff;
+            --text-sec: #bbaadd;
+            --msg-in: rgba(60, 20, 90, 0.5);
+            --msg-out: rgba(217, 70, 239, 0.4);
+            --nav-bg: rgba(15, 12, 41, 0.8);
+        }
+
+        /* 2. ЗАКАТ (Оранжево-розовый) */
+        body.theme-sunset {
+            --bg-gradient: linear-gradient(135deg, #ff9966, #ff5e62, #9a366b);
+            --glass: rgba(100, 30, 50, 0.4);
+            --glass-border: 1px solid rgba(255, 255, 255, 0.2);
+            --primary: #ffcc00;
+            --text: #fff5e6;
+            --text-sec: #ffdab9;
+            --msg-in: rgba(100, 20, 40, 0.4);
+            --msg-out: rgba(255, 94, 98, 0.6);
+            --nav-bg: rgba(154, 54, 107, 0.8);
+        }
+
+        /* 3. ТЕМНАЯ (Deep Dark - Сине-серый) */
+        body.theme-dark {
+            --bg-gradient: linear-gradient(135deg, #232526, #414345);
+            --glass: rgba(40, 44, 52, 0.6);
+            --glass-border: 1px solid rgba(255, 255, 255, 0.05);
+            --primary: #4facfe;
+            --text: #ffffff;
+            --text-sec: #9aaabb;
+            --msg-in: rgba(255, 255, 255, 0.1);
+            --msg-out: rgba(79, 172, 254, 0.4);
+            --nav-bg: rgba(35, 37, 38, 0.9);
+        }
+
+        /* 4. СВЕТЛАЯ (Ice Light - Бело-голубой) */
+        body.theme-light {
+            --bg-gradient: linear-gradient(135deg, #e0eafc, #cfdef3);
+            --glass: rgba(255, 255, 255, 0.5);
+            --glass-border: 1px solid rgba(255, 255, 255, 0.8);
+            --primary: #007bff;
+            --text: #333333;
+            --text-sec: #666666;
+            --msg-in: rgba(255, 255, 255, 0.8);
+            --msg-out: rgba(0, 123, 255, 0.3);
+            --nav-bg: rgba(255, 255, 255, 0.85);
+        }
+
+        /* --- БАЗОВЫЕ СТИЛИ --- */
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: var(--font); -webkit-tap-highlight-color: transparent; outline: none; }
+        
+        body {
+            background: var(--bg-gradient);
+            background-attachment: fixed; /* Чтобы градиент не ездил при скролле */
+            color: var(--text);
+            height: 100vh;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+            transition: 0.5s;
+        }
+
+        /* Жидкое стекло */
+        .glass-panel {
+            background: var(--glass);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: var(--glass-border);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.2);
+        }
+
+        /* --- ЭКРАНЫ --- */
+        .screen { position: absolute; inset: 0; display: none; flex-direction: column; z-index: 10; animation: fadeIn 0.4s ease; }
+        .screen.active { display: flex; }
+        @keyframes fadeIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+
+        /* HEADER */
+        .header { height: 60px; display: flex; align-items: center; padding: 0 15px; justify-content: space-between; z-index: 20; border-bottom: 1px solid rgba(255,255,255,0.05); }
+        .header-title { font-size: 18px; font-weight: 700; letter-spacing: 0.5px; }
+
+        /* ВХОД */
+        #auth-screen { justify-content: center; align-items: center; padding: 30px; text-align: center; }
+        .logo-anim { font-size: 70px; display: block; margin-bottom: 20px; animation: float 4s infinite ease-in-out; filter: drop-shadow(0 0 15px var(--primary)); }
+        @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
+
+        input { background: rgba(0,0,0,0.15); border: 1px solid rgba(255,255,255,0.1); color: var(--text); padding: 14px; border-radius: 12px; width: 100%; font-size: 16px; margin-bottom: 15px; transition: 0.3s; }
+        input:focus { border-color: var(--primary); box-shadow: 0 0 15px var(--primary); }
+
+        .btn { background: var(--primary); color: white; border: none; padding: 14px; border-radius: 12px; width: 100%; font-weight: 600; font-size: 16px; cursor: pointer; transition: 0.3s; box-shadow: 0 4px 15px rgba(0,0,0,0.2); }
+        .btn:active { transform: scale(0.96); }
+
+        /* СПИСОК ЧАТОВ */
+        .chat-list { flex: 1; overflow-y: auto; padding: 10px; }
+        .chat-item { display: flex; align-items: center; padding: 12px; margin-bottom: 8px; border-radius: 18px; cursor: pointer; transition: 0.2s; border: 1px solid transparent; }
+        .chat-item:hover, .chat-item:active { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.1); }
+        
+        .avatar { width: 50px; height: 50px; border-radius: 50%; background: linear-gradient(135deg, var(--primary), #a855f7); display: flex; align-items: center; justify-content: center; font-size: 20px; font-weight: bold; color: white; margin-right: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.2); flex-shrink: 0; }
+        
+        .chat-info { flex: 1; overflow: hidden; }
+        .chat-name { font-weight: 600; font-size: 16px; margin-bottom: 4px; display: flex; justify-content: space-between; }
+        .last-msg { color: var(--text-sec); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+        /* ЧАТ */
+        .messages-area { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 8px; }
+        .msg { max-width: 80%; padding: 10px 14px; border-radius: 18px; font-size: 15px; position: relative; word-wrap: break-word; line-height: 1.4; animation: slideMsg 0.3s ease; }
+        @keyframes slideMsg { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .msg-in { background: var(--msg-in); align-self: flex-start; border-bottom-left-radius: 4px; backdrop-filter: blur(5px); }
+        .msg-out { background: var(--msg-out); align-self: flex-end; border-bottom-right-radius: 4px; backdrop-filter: blur(5px); border: 1px solid rgba(255,255,255,0.05); }
+        .msg-time { font-size: 10px; opacity: 0.7; text-align: right; margin-top: 4px; float: right; margin-left: 8px; }
+        
+        .sys-msg { align-self: center; text-align: center; background: rgba(0,0,0,0.3); padding: 5px 15px; border-radius: 20px; font-size: 12px; color: #ccc; margin: 10px 0; border: 1px solid rgba(255,255,255,0.1); }
+
+        .chat-input-bar { padding: 10px 15px; display: flex; align-items: center; gap: 10px; border-top: 1px solid rgba(255,255,255,0.05); z-index: 25; }
+        .send-btn { width: 45px; height: 45px; display: flex; align-items: center; justify-content: center; background: var(--primary); border-radius: 50%; color: white; font-size: 18px; cursor: pointer; box-shadow: 0 0 15px var(--primary); transition: 0.2s; flex-shrink: 0; }
+
+        /* НАСТРОЙКИ */
+        .settings-container { padding: 20px; }
+        .theme-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-top: 20px; }
+        .theme-card { height: 80px; border-radius: 15px; cursor: pointer; border: 2px solid rgba(255,255,255,0.1); position: relative; overflow: hidden; display: flex; align-items: flex-end; padding: 10px; font-weight: bold; text-shadow: 0 1px 3px rgba(0,0,0,0.5); transition: 0.2s; color: white; }
+        .theme-card:hover { transform: scale(1.02); }
+        .theme-card.active { border-color: var(--primary); box-shadow: 0 0 15px var(--primary); }
+
+        /* === ЗВОНОК === */
+        #call-modal { position: fixed; inset: 0; background: #000; z-index: 200; display: none; flex-direction: column; }
+        
+        /* Видео */
+        #remote-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 1; transition: 0.3s; }
+        #local-video { position: absolute; top: 20px; right: 20px; width: 100px; height: 150px; background: #111; border-radius: 12px; object-fit: cover; z-index: 2; border: 2px solid rgba(255,255,255,0.3); box-shadow: 0 4px 15px rgba(0,0,0,0.5); transition: 0.3s; }
+        
+        /* Скрытие видео (если камера выключена) */
+        video.cam-off { opacity: 0; visibility: hidden; }
+
+        /* Аватарка при звонке без видео */
+        .call-placeholder { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 0; background: radial-gradient(circle, #2a2a2a 0%, #000000 100%); }
+        .big-avatar { width: 120px; height: 120px; border-radius: 50%; background: var(--primary); display: flex; align-items: center; justify-content: center; font-size: 50px; color: white; animation: pulse 2s infinite; box-shadow: 0 0 30px rgba(255,255,255,0.1); }
+        @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(255,255,255, 0.4); } 70% { box-shadow: 0 0 0 20px rgba(255,255,255, 0); } 100% { box-shadow: 0 0 0 0 rgba(255,255,255, 0); } }
+
+        /* Интерфейс звонка */
+        .call-ui { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; justify-content: space-between; padding: 40px 20px; background: linear-gradient(to bottom, rgba(0,0,0,0.3), transparent, rgba(0,0,0,0.9)); pointer-events: none; }
+        .call-ui > * { pointer-events: auto; } /* Чтобы кнопки работали */
+
+        .call-info { text-align: center; margin-top: 60px; text-shadow: 0 2px 4px rgba(0,0,0,0.8); }
+        
+        .call-controls { display: flex; justify-content: center; gap: 20px; margin-bottom: 30px; }
+        .control-btn { width: 65px; height: 65px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; cursor: pointer; background: rgba(255,255,255,0.15); backdrop-filter: blur(10px); color: white; transition: 0.2s; border: 1px solid rgba(255,255,255,0.2); }
+        .control-btn:active { transform: scale(0.9); }
+        
+        .btn-off { background: white; color: black; } /* Состояние "выключено" */
+        .btn-end { background: #ff4444 !important; border: none; }
+        .btn-answer { background: #00e676 !important; border: none; }
+
+        /* НИЖНЕЕ МЕНЮ */
+        .bottom-nav { height: 60px; background: var(--nav-bg); backdrop-filter: blur(15px); display: flex; justify-content: space-around; align-items: center; border-top: 1px solid rgba(255,255,255,0.05); }
+        .nav-item { color: var(--text-sec); font-size: 22px; cursor: pointer; padding: 10px; transition: 0.2s; }
+        .nav-item.active { color: var(--primary); transform: translateY(-2px); text-shadow: 0 0 10px var(--primary); }
+        
+        .fab { position: absolute; bottom: 80px; right: 20px; width: 56px; height: 56px; background: var(--primary); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-size: 24px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); cursor: pointer; z-index: 10; transition: 0.3s; }
+        .fab:hover { transform: rotate(90deg); }
+    </style>
+</head>
+<body class="theme-space">
+
+    <!-- ВХОД -->
+    <div id="auth-screen" class="screen active glass-panel" style="z-index: 100;">
+        <div style="width: 100%; max-width: 320px;">
+            <span class="logo-anim">🍬</span>
+            <h2 style="margin-bottom: 10px;">Sladkiygramm</h2>
+            <p style="color: var(--text-sec); margin-bottom: 30px;">Твой сладкий мессенджер</p>
+            <input type="text" id="nick-input" placeholder="Придумай ник">
+            <button class="btn" onclick="startApp()">Полететь 🚀</button>
+        </div>
+    </div>
+
+    <!-- ГЛАВНЫЙ ЭКРАН -->
+    <div id="main-screen" class="screen">
+        <div class="header glass-panel">
+            <div class="header-title">Sladkiygramm</div>
+            <div id="my-nick-display" style="font-size: 14px; opacity: 0.7;"></div>
+        </div>
+
+        <div class="chat-list" id="chats-container">
+            <!-- Чаты -->
+        </div>
+
+        <div class="fab" onclick="addContactPrompt()"><i class="fas fa-plus"></i></div>
+
+        <div class="bottom-nav">
+            <div class="nav-item active" onclick="switchTab('chats')"><i class="fas fa-comment-alt"></i></div>
+            <div class="nav-item" onclick="switchTab('settings')"><i class="fas fa-cog"></i></div>
+        </div>
+    </div>
+
+    <!-- ЭКРАН НАСТРОЕК -->
+    <div id="settings-screen" class="screen" style="background: var(--glass); z-index: 9;">
+        <div class="header glass-panel">
+            <div class="header-title">Настройки</div>
+        </div>
+        <div class="settings-container">
+            <h3>Оформление</h3>
+            <p style="color: var(--text-sec); font-size: 14px;">Выберите атмосферу (Градиенты)</p>
+            
+            <div class="theme-grid">
+                <div class="theme-card active" onclick="setTheme('theme-space')" style="background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);">Космос</div>
+                <div class="theme-card" onclick="setTheme('theme-sunset')" style="background: linear-gradient(135deg, #ff9966, #ff5e62, #9a366b);">Закат</div>
+                <div class="theme-card" onclick="setTheme('theme-dark')" style="background: linear-gradient(135deg, #232526, #414345);">Ночь</div>
+                <div class="theme-card" onclick="setTheme('theme-light')" style="background: linear-gradient(135deg, #e0eafc, #cfdef3); color:#333;">Светлая</div>
+            </div>
+
+            <button class="btn" onclick="logout()" style="background: #ff4444; margin-top: 40px; box-shadow: 0 4px 15px rgba(255,68,68,0.3);">Выйти</button>
+        </div>
+        <div class="bottom-nav" style="position: absolute; bottom: 0; width: 100%;">
+            <div class="nav-item" onclick="switchTab('chats')"><i class="fas fa-comment-alt"></i></div>
+            <div class="nav-item active" onclick="switchTab('settings')"><i class="fas fa-cog"></i></div>
+        </div>
+    </div>
+
+    <!-- ЧАТ -->
+    <div id="chat-room" class="screen glass-panel" style="z-index: 50;">
+        <div class="header">
+            <i class="fas fa-arrow-left" style="font-size: 20px; padding: 10px; cursor: pointer;" onclick="closeChat()"></i>
+            <div style="flex: 1; margin-left: 10px;">
+                <div id="room-name" style="font-weight: 600;">User</div>
+                <div style="font-size: 11px; opacity: 0.7;">в сети</div>
+            </div>
+            <!-- КНОПКИ ЗВОНКОВ -->
+            <div style="display: flex; gap: 15px; margin-right: 5px;">
+                <i class="fas fa-phone-alt" style="padding: 10px; cursor: pointer; font-size: 18px;" onclick="startCall(false)"></i> <!-- Аудио -->
+                <i class="fas fa-video" style="padding: 10px; cursor: pointer; font-size: 18px;" onclick="startCall(true)"></i> <!-- Видео -->
+            </div>
+        </div>
+
+        <div id="messages-area" class="messages-area"></div>
+
+        <div class="chat-input-bar glass-panel">
+            <input type="text" id="msg-input" style="margin: 0; background: rgba(255,255,255,0.05); border: none;" placeholder="Сообщение...">
+            <div class="send-btn" onclick="sendMessage()"><i class="fas fa-paper-plane"></i></div>
+        </div>
+    </div>
+
+    <!-- ЗВОНОК (MODAL) -->
+    <div id="call-modal">
+        <!-- Фон-заглушка с аватаром (виден когда нет видео) -->
+        <div class="call-placeholder">
+            <div class="big-avatar" id="call-avatar-big">?</div>
+        </div>
+
+        <!-- Видео элементы -->
+        <video id="remote-video" autoplay playsinline></video>
+        <video id="local-video" autoplay playsinline muted></video>
+        
+        <div class="call-ui">
+            <div class="call-info">
+                <h2 id="call-name">Собеседник</h2>
+                <p id="call-status" style="margin-top: 5px; opacity: 0.8;">Соединение...</p>
+                <p id="call-timer" style="opacity: 0.6; font-size: 14px;">00:00</p>
+            </div>
+
+            <div class="call-controls">
+                <!-- Кнопка Ответа -->
+                <button id="answer-btn" class="control-btn btn-answer" style="display:none;" onclick="answerCall()">
+                    <i class="fas fa-phone"></i>
+                </button>
+
+                <!-- Управление звонком -->
+                <div id="active-controls" style="display:flex; gap: 20px;">
+                    <button class="control-btn" onclick="toggleMic()" id="btn-mic"><i class="fas fa-microphone"></i></button>
+                    <button class="control-btn" onclick="toggleCam()" id="btn-cam"><i class="fas fa-video"></i></button>
+                    <button class="control-btn btn-end" onclick="endCall()"><i class="fas fa-phone-slash"></i></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ===============================================
+        // КОНФИГ
+        // ===============================================
+        const firebaseConfig = {
+          apiKey: "AIzaSyAZV-wGHssi2yCMef3RlEszAadVOut7xsk",
+          authDomain: "sladkiygramm.firebaseapp.com",
+          databaseURL: "https://sladkiygramm-default-rtdb.europe-west1.firebasedatabase.app",
+          projectId: "sladkiygramm",
+          storageBucket: "sladkiygramm.firebasestorage.app",
+          messagingSenderId: "1086842108736",
+          appId: "1:1086842108736:web:1827bc9ad50504572918a5",
+          measurementId: "G-CKSL281V7F"
+        };
+        // ===============================================
+
+        let db, myNick, myId, currentChatId, peer, currentCall;
+        let localStream;
+        let isMicOn = true;
+        let isCamOn = true;
+        let timerInterval;
+
+        window.onload = () => {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.database();
+            
+            const savedTheme = localStorage.getItem('sladkiy_theme');
+            if(savedTheme) setTheme(savedTheme);
+
+            const savedNick = localStorage.getItem('sladkiy_nick');
+            if(savedNick) {
+                document.getElementById('nick-input').value = savedNick;
+                startApp();
+            }
+        };
+
+        function startApp() {
+            myNick = document.getElementById('nick-input').value.trim();
+            if(!myNick) return alert("Введите ник!");
+            
+            myId = myNick.toLowerCase().replace(/[^a-z0-9]/g, ''); 
+            localStorage.setItem('sladkiy_nick', myNick);
+
+            document.getElementById('my-nick-display').innerText = '@' + myNick;
+
+            db.ref('users/' + myId).update({
+                nick: myNick,
+                online: true,
+                lastSeen: firebase.database.ServerValue.TIMESTAMP
+            });
+
+            peer = new Peer(myId);
+            peer.on('call', handleIncomingCall);
+
+            document.getElementById('auth-screen').classList.remove('active');
+            document.getElementById('main-screen').classList.add('active');
+            loadChats();
+        }
+
+        function logout() {
+            localStorage.removeItem('sladkiy_nick');
+            location.reload();
+        }
+
+        // --- ТЕМЫ ---
+        function setTheme(themeName) {
+            document.body.className = themeName;
+            localStorage.setItem('sladkiy_theme', themeName);
+            document.querySelectorAll('.theme-card').forEach(c => c.classList.remove('active'));
+            const activeCard = document.querySelector(`.theme-card[onclick="setTheme('${themeName}')"]`);
+            if(activeCard) activeCard.classList.add('active');
+        }
+
+        function switchTab(tab) {
+            if(tab === 'chats') {
+                document.getElementById('main-screen').style.display = 'flex';
+                document.getElementById('settings-screen').classList.remove('active');
+            } else {
+                document.getElementById('main-screen').style.display = 'none';
+                document.getElementById('settings-screen').classList.add('active');
+            }
+        }
+
+        // --- ЧАТЫ ---
+        function loadChats() {
+            const container = document.getElementById('chats-container');
+            container.innerHTML = '';
+            
+            db.ref('users/' + myId + '/chats').on('child_added', s => {
+                const partnerId = s.key;
+                db.ref('users/' + partnerId).once('value', u => {
+                    const user = u.val();
+                    const div = document.createElement('div');
+                    div.className = 'chat-item glass-panel';
+                    div.id = 'chat-' + partnerId;
+                    div.onclick = () => openChat(partnerId, user.nick);
+                    div.innerHTML = `
+                        <div class="avatar">${user.nick[0].toUpperCase()}</div>
+                        <div class="chat-info">
+                            <div class="chat-name">${user.nick}</div>
+                            <div class="last-msg" id="last-${partnerId}">Начните общение</div>
+                        </div>
+                    `;
+                    container.appendChild(div);
+                });
+            });
+
+            db.ref('users/' + myId + '/chats').on('child_changed', s => {
+                const el = document.getElementById('last-' + s.key);
+                if(el) el.innerText = s.val().lastMsg;
+            });
+        }
+
+        function addContactPrompt() {
+            const nick = prompt("Введите ник друга:");
+            if(!nick) return;
+            const id = nick.toLowerCase().replace(/[^a-z0-9]/g, '');
+            if(id === myId) return alert("Это вы!");
+            
+            db.ref('users/' + id).once('value', s => {
+                if(s.exists()) openChat(id, s.val().nick);
+                else alert("Пользователь не найден");
+            });
+        }
+
+        function openChat(id, nick) {
+            currentChatId = id;
+            document.getElementById('room-name').innerText = nick;
+            document.getElementById('call-name').innerText = nick;
+            document.getElementById('call-avatar-big').innerText = nick[0].toUpperCase();
+            document.getElementById('chat-room').classList.add('active');
+            document.getElementById('messages-area').innerHTML = '';
+            
+            const chatId = [myId, currentChatId].sort().join('_');
+            db.ref('messages/' + chatId).limitToLast(50).on('child_added', s => renderMessage(s.val()));
+        }
+
+        function closeChat() {
+            document.getElementById('chat-room').classList.remove('active');
+            const chatId = [myId, currentChatId].sort().join('_');
+            db.ref('messages/' + chatId).off();
+            currentChatId = null;
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('msg-input');
+            const text = input.value.trim();
+            if(!text || !currentChatId) return;
+
+            const chatId = [myId, currentChatId].sort().join('_');
+            const msg = { from: myId, text: text, time: Date.now() };
+            db.ref('messages/' + chatId).push(msg);
+            
+            const update = {};
+            update['users/' + myId + '/chats/' + currentChatId + '/lastMsg'] = text;
+            update['users/' + currentChatId + '/chats/' + myId + '/lastMsg'] = text;
+            db.ref().update(update);
+
+            input.value = '';
+        }
+
+        function renderMessage(msg) {
+            const area = document.getElementById('messages-area');
+            const div = document.createElement('div');
+            const date = new Date(msg.time);
+            const timeStr = date.getHours().toString().padStart(2, '0') + ':' + date.getMinutes().toString().padStart(2, '0');
+
+            if(msg.text.startsWith('📞') || msg.text.startsWith('🎥')) {
+                div.className = 'sys-msg';
+                div.innerHTML = `${msg.text} <span style="font-size:10px; margin-left:5px;">${timeStr}</span>`;
+            } else {
+                div.className = msg.from === myId ? 'msg msg-out' : 'msg msg-in';
+                div.innerHTML = `${msg.text}<span class="msg-time">${timeStr}</span>`;
+            }
+
+            area.appendChild(div);
+            area.scrollTop = area.scrollHeight;
+        }
+
+        // ===============================================
+        // ЛОГИКА ЗВОНКОВ (AUDIO + VIDEO)
+        // ===============================================
+        
+        // startVideo: true (видео звонок), false (аудио звонок)
+        function startCall(startVideo) {
+            // Всегда запрашиваем оба разрешения, чтобы можно было включить камеру позже
+            navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then(stream => {
+                localStream = stream;
+                
+                // Настраиваем начальное состояние
+                isCamOn = startVideo;
+                isMicOn = true;
+                
+                // Применяем настройки к потоку
+                localStream.getVideoTracks()[0].enabled = isCamOn;
+                localStream.getAudioTracks()[0].enabled = isMicOn;
+
+                updateLocalVideoUI(); // Показать/скрыть мое видео
+                updateControlsUI();   // Обновить иконки кнопок
+
+                const call = peer.call(currentChatId, stream);
+                setupCallUI(call, startVideo ? "🎥 Исходящий видео..." : "📞 Исходящий аудио...");
+                
+                logCallInChat(startVideo ? "🎥 Видео звонок" : "📞 Аудио звонок");
+
+            }).catch(e => {
+                alert("Ошибка доступа к устройствам: " + e);
+            });
+        }
+
+        function handleIncomingCall(call) {
+            window.tempCall = call;
+            document.getElementById('call-modal').style.display = 'flex';
+            document.getElementById('call-status').innerText = "Входящий звонок...";
+            document.getElementById('answer-btn').style.display = 'flex';
+            document.getElementById('active-controls').style.display = 'none';
+            document.getElementById('remote-video').classList.add('cam-off'); // Пока не ответили - темно
+        }
+
+        function answerCall() {
+            const call = window.tempCall;
+            navigator.mediaDevices.getUserMedia({ video: true, audio: true }).then(stream => {
+                localStream = stream;
+                
+                // При ответе включаем камеру по умолчанию (или можно сделать выбор)
+                // Сделаем как в Telegram: ответ с видео
+                isCamOn = true; 
+                isMicOn = true;
+                
+                updateLocalVideoUI();
+                updateControlsUI();
+
+                call.answer(stream);
+                setupCallUI(call, "Соединение...");
+                logCallInChat("📞 Принял(а) звонок");
+            });
+        }
+
+        function setupCallUI(call, statusText) {
+            currentCall = call;
+            document.getElementById('call-modal').style.display = 'flex';
+            document.getElementById('call-status').innerText = statusText;
+            document.getElementById('answer-btn').style.display = 'none';
+            document.getElementById('active-controls').style.display = 'flex';
+
+            call.on('stream', remoteStream => {
+                const vid = document.getElementById('remote-video');
+                vid.srcObject = remoteStream;
+                vid.classList.remove('cam-off'); 
+                
+                document.getElementById('call-status').innerText = "В разговоре";
+                startCallTimer();
+            });
+
+            call.on('close', endCall);
+        }
+
+        function endCall() {
+            if(currentCall) currentCall.close();
+            if(localStream) localStream.getTracks().forEach(t => t.stop());
+            document.getElementById('call-modal').style.display = 'none';
+            stopCallTimer();
+        }
+
+        // --- УПРАВЛЕНИЕ УСТРОЙСТВАМИ ---
+        function toggleMic() {
+            isMicOn = !isMicOn;
+            if(localStream) localStream.getAudioTracks()[0].enabled = isMicOn;
+            updateControlsUI();
+        }
+
+        function toggleCam() {
+            isCamOn = !isCamOn;
+            if(localStream) localStream.getVideoTracks()[0].enabled = isCamOn;
+            updateControlsUI();
+            updateLocalVideoUI();
+        }
+
+        function updateControlsUI() {
+            const micBtn = document.getElementById('btn-mic');
+            const camBtn = document.getElementById('btn-cam');
+
+            micBtn.innerHTML = isMicOn ? '<i class="fas fa-microphone"></i>' : '<i class="fas fa-microphone-slash"></i>';
+            micBtn.className = isMicOn ? 'control-btn' : 'control-btn btn-off';
+
+            camBtn.innerHTML = isCamOn ? '<i class="fas fa-video"></i>' : '<i class="fas fa-video-slash"></i>';
+            camBtn.className = isCamOn ? 'control-btn' : 'control-btn btn-off';
+        }
+
+        function updateLocalVideoUI() {
+            const localVid = document.getElementById('local-video');
+            localVid.srcObject = localStream;
+            if(isCamOn) {
+                localVid.classList.remove('cam-off');
+            } else {
+                localVid.classList.add('cam-off');
+            }
+        }
+
+        function logCallInChat(text) {
+            if(!currentChatId) return;
+            const chatId = [myId, currentChatId].sort().join('_');
+            db.ref('messages/' + chatId).push({ from: myId, text: text, time: Date.now() });
+        }
+
+        function startCallTimer() {
+            let seconds = 0;
+            const el = document.getElementById('call-timer');
+            el.innerText = "00:00";
+            clearInterval(timerInterval);
+            timerInterval = setInterval(() => {
+                seconds++;
+                const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+                const s = (seconds % 60).toString().padStart(2, '0');
+                el.innerText = `${m}:${s}`;
+            }, 1000);
+        }
+        function stopCallTimer() {
+            clearInterval(timerInterval);
+            document.getElementById('call-timer').innerText = "00:00";
+        }
+    </script>
+</body>
+</html>
